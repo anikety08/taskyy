@@ -1,34 +1,64 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Briefcase, Plus, Clock, CheckCircle, XCircle, DollarSign } from 'lucide-react';
+import { Briefcase, Plus, Clock, DollarSign } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
+import { createContractService, OnChainJob } from '../utils/contracts';
+import CONFIG from '../config';
+
+interface UiJob {
+  id: string;
+  title: string;
+  status: string;
+  paymentMas: string;
+  deadline: string;
+}
 
 const ClientDashboard: React.FC = () => {
-  const { account, isConnected } = useWallet();
-  const [jobs, setJobs] = useState<any[]>([]);
+  const { account, isConnected, client } = useWallet();
+  const [jobs, setJobs] = useState<UiJob[]>([]);
   const [activeTab, setActiveTab] = useState<'active' | 'pending' | 'completed' | 'disputes'>('active');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isConnected) return;
-    // TODO: Fetch client's jobs from contract
-    setJobs([
-      {
-        id: '1',
-        title: 'Web3 Frontend Developer',
-        status: 'InProgress',
-        payment: '500',
-        deadline: '2024-12-31',
-      },
-      {
-        id: '2',
-        title: 'Smart Contract Audit',
-        status: 'Submitted',
-        payment: '2000',
-        deadline: '2024-12-25',
-      },
-    ]);
-  }, [isConnected, account]);
+    const loadJobs = async () => {
+      if (!isConnected || !account || !client) return;
+
+      setLoading(true);
+      setError(null);
+
+      try {
+        if (!CONFIG.CONTRACTS.JOB) {
+          throw new Error('Job contract address is not configured. Set it in config.ts after deploying.');
+        }
+
+        const service = createContractService(client);
+        if (!service) throw new Error('Wallet not connected');
+
+        const ids = await service.getClientJobs(account.address);
+        const jobsOnChain: OnChainJob[] = await Promise.all(ids.map((id) => service.getJob(id)));
+
+        const uiJobs: UiJob[] = jobsOnChain.map((job) => ({
+          id: job.id.toString(),
+          title: job.title,
+          status: job.status,
+          paymentMas: (Number(job.totalPayment) / 1e9).toString(),
+          deadline: new Date(Number(job.deadline)).toISOString(),
+        }));
+
+        setJobs(uiJobs);
+      } catch (e) {
+        console.error(e);
+        setError(e instanceof Error ? e.message : 'Failed to load jobs');
+        setJobs([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    void loadJobs();
+  }, [isConnected, account, client]);
 
   if (!isConnected) {
     return (
@@ -76,21 +106,28 @@ const ClientDashboard: React.FC = () => {
         ].map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
+            onClick={() => setActiveTab(tab.id as 'active' | 'pending' | 'completed' | 'disputes')}
             className={`px-6 py-3 font-semibold border-b-2 transition ${
               activeTab === tab.id
                 ? 'border-primary-500 text-primary-400'
                 : 'border-transparent text-slate-400 hover:text-slate-300'
             }`}
           >
-            {tab.label} ({tab.count})
+            {tab.label}
           </button>
         ))}
       </div>
 
       {/* Jobs List */}
+      {error && (
+        <div className="card border border-red-500/40 bg-red-500/10 text-red-300 mb-4">
+          {error}
+        </div>
+      )}
       <div className="space-y-4">
-        {filteredJobs.length === 0 ? (
+        {loading ? (
+          <div className="card text-center py-12">Loading jobs...</div>
+        ) : filteredJobs.length === 0 ? (
           <div className="card text-center py-12">
             <Briefcase className="w-16 h-16 text-slate-600 mx-auto mb-4" />
             <h3 className="text-2xl font-bold mb-2">No jobs found</h3>
@@ -116,7 +153,7 @@ const ClientDashboard: React.FC = () => {
                     <div className="flex items-center space-x-6 text-sm text-slate-400">
                       <span className="flex items-center space-x-2">
                         <DollarSign className="w-4 h-4" />
-                        <span>{job.payment} MAS</span>
+                        <span>{job.paymentMas} MAS</span>
                       </span>
                       <span className="flex items-center space-x-2">
                         <Clock className="w-4 h-4" />
@@ -145,6 +182,5 @@ const ClientDashboard: React.FC = () => {
 };
 
 export default ClientDashboard;
-
 
 

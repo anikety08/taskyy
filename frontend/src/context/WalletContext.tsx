@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { IAccount, ClientFactory, DefaultProviderUrls, CHAIN_ID, JsonRpcProvider } from '@massalabs/massa-web3';
-import { getWallets, IWallet } from '@massalabs/wallet-provider';
+import { Provider } from '@massalabs/massa-web3';
+import { providers, IProvider } from '@massalabs/wallet-provider';
 
 interface UserProfile {
   name: string;
@@ -9,48 +9,38 @@ interface UserProfile {
   address: string;
 }
 
+interface ConnectedAccount {
+  address: string;
+  providerName: string;
+}
+
 interface WalletContextType {
-  account: IAccount | null;
+  account: ConnectedAccount | null;
   isConnected: boolean;
   userProfile: UserProfile | null;
   connectWallet: () => Promise<void>;
   disconnectWallet: () => void;
   updateProfile: (profile: Partial<UserProfile>) => void;
-  client: JsonRpcProvider | null;
-  wallet: IWallet | null;
+  client: Provider | null;
+  wallet: IProvider | null;
 }
 
 const WalletContext = createContext<WalletContextType | undefined>(undefined);
 
 export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [account, setAccount] = useState<IAccount | null>(null);
+  const [account, setAccount] = useState<ConnectedAccount | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
-  const [client, setClient] = useState<JsonRpcProvider | null>(null);
-  const [wallet, setWallet] = useState<IWallet | null>(null);
+  const [client, setClient] = useState<Provider | null>(null);
+  const [wallet, setWallet] = useState<IProvider | null>(null);
 
   useEffect(() => {
-    // Initialize client
-    const initClient = async () => {
-      try {
-        const massaClient = await ClientFactory.createDefaultClient(
-          DefaultProviderUrls.BUILDNET,
-          CHAIN_ID.BuildNet,
-          true
-        );
-        setClient(massaClient as JsonRpcProvider);
-      } catch (error) {
-        console.error('Failed to initialize client:', error);
-      }
-    };
-    initClient();
-
     // Check for existing connection
     const storedAccount = localStorage.getItem('massa_wallet_account');
     if (storedAccount) {
       try {
-        const parsed = JSON.parse(storedAccount);
-        // Try to restore connection
+        JSON.parse(storedAccount);
+        // Try to restore connection and provider bound to wallet account
         restoreConnection();
       } catch (e) {
         console.error('Failed to restore account:', e);
@@ -60,22 +50,38 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const restoreConnection = async () => {
     try {
-      const wallets = await getWallets();
-      if (wallets.length > 0) {
-        const firstWallet = wallets[0];
-        const connected = await firstWallet.connect();
-        if (connected) {
-          const accounts = await firstWallet.accounts();
-          if (accounts && accounts.length > 0) {
-            setWallet(firstWallet);
-            setAccount(accounts[0]);
-            setIsConnected(true);
-            
-            // Load profile
-            const storedProfile = localStorage.getItem(`profile_${accounts[0].address}`);
-            if (storedProfile) {
-              setUserProfile(JSON.parse(storedProfile));
-            }
+      const walletProviders = await providers();
+      if (walletProviders.length > 0) {
+        // Prefer Bearby if available, otherwise try MassaStation
+        const preferred =
+          walletProviders.find((w) => w.name().toLowerCase().includes('bearby')) ||
+          walletProviders.find((w) => w.name().toLowerCase().includes('massastation')) ||
+          walletProviders[0];
+
+        let accounts = [] as Array<Provider>;
+        try {
+          if (preferred.name().toLowerCase().includes('bearby')) {
+            const ok = await preferred.connect();
+            if (!ok) return;
+          }
+          accounts = await preferred.accounts();
+        } catch {
+          accounts = [] as Array<Provider>;
+        }
+
+        if (accounts && accounts.length > 0) {
+          setWallet(preferred);
+          const base = accounts[0];
+          setClient(base);
+          setAccount({
+            address: base.address(),
+            providerName: preferred.name(),
+          });
+          setIsConnected(true);
+
+          const storedProfile = localStorage.getItem(`profile_${base.address()}`);
+          if (storedProfile) {
+            setUserProfile(JSON.parse(storedProfile));
           }
         }
       }
@@ -86,22 +92,27 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
 
   const connectWallet = async () => {
     try {
-      // Get available wallets (Massa Station, Bearby, etc.)
-      const wallets = await getWallets();
-      
-      if (wallets.length === 0) {
+      // Get available providers (Massa Station, Bearby, etc.)
+      const walletProviders = await providers();
+
+      if (walletProviders.length === 0) {
         alert('No wallets found. Please install Massa Station or Bearby wallet.');
         return;
       }
 
-      // Use the first available wallet (prefer Massa Station)
-      const selectedWallet = wallets.find(w => w.name().includes('Station')) || wallets[0];
-      
-      // Connect to wallet
-      const connected = await selectedWallet.connect();
-      if (!connected) {
-        alert('Failed to connect to wallet. Please approve the connection.');
-        return;
+      // Prefer Bearby; fallback to MassaStation or first available
+      const selectedWallet =
+        walletProviders.find((w) => w.name().toLowerCase().includes('bearby')) ||
+        walletProviders.find((w) => w.name().toLowerCase().includes('massastation')) ||
+        walletProviders[0];
+
+      // Connect if supported (Bearby); for MassaStation, skip connect
+      if (selectedWallet.name().toLowerCase().includes('bearby')) {
+        const connected = await selectedWallet.connect();
+        if (!connected) {
+          alert('Failed to connect to wallet. Please approve the connection.');
+          return;
+        }
       }
 
       // Get accounts
@@ -111,23 +122,21 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
         return;
       }
 
-      const massaAccount = accounts[0];
+      const base = accounts[0];
       setWallet(selectedWallet);
-      setAccount(massaAccount);
+      setClient(base);
+      setAccount({
+        address: base.address(),
+        providerName: selectedWallet.name(),
+      });
       setIsConnected(true);
       localStorage.setItem('massa_wallet_account', JSON.stringify({
-        address: massaAccount.address,
-        publicKey: massaAccount.publicKey,
+        address: base.address(),
+        providerName: selectedWallet.name(),
       }));
-      
-      // Create provider with account
-      if (massaAccount) {
-        const provider = JsonRpcProvider.buildnet(massaAccount);
-        setClient(provider);
-      }
-      
+
       // Load or create profile
-      const storedProfile = localStorage.getItem(`profile_${massaAccount.address}`);
+      const storedProfile = localStorage.getItem(`profile_${base.address()}`);
       if (storedProfile) {
         setUserProfile(JSON.parse(storedProfile));
       }
@@ -142,14 +151,9 @@ export const WalletProvider: React.FC<{ children: ReactNode }> = ({ children }) 
     setIsConnected(false);
     setUserProfile(null);
     setWallet(null);
+    setClient(null);
     localStorage.removeItem('massa_wallet_account');
-    
-    // Reinitialize client without account
-    ClientFactory.createDefaultClient(
-      DefaultProviderUrls.BUILDNET,
-      CHAIN_ID.BuildNet,
-      true
-    ).then(client => setClient(client as JsonRpcProvider)).catch(console.error);
+    void wallet?.disconnect?.();
   };
 
   const updateProfile = (profile: Partial<UserProfile>) => {

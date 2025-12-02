@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Briefcase, TrendingUp, Shield, Zap, ArrowRight, Search, Filter } from 'lucide-react';
+import { Briefcase, TrendingUp, Shield, Zap, ArrowRight, Search } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
 
 const Home: React.FC = () => {
@@ -29,13 +29,6 @@ const Home: React.FC = () => {
       title: 'On-Chain Jobs',
       description: 'All job data stored on-chain for transparency',
     },
-  ];
-
-  const stats = [
-    { label: 'Active Jobs', value: '127', change: '+12%' },
-    { label: 'Freelancers', value: '342', change: '+8%' },
-    { label: 'Total Paid', value: '12.5K MAS', change: '+25%' },
-    { label: 'Success Rate', value: '94%', change: '+2%' },
   ];
 
   return (
@@ -85,28 +78,6 @@ const Home: React.FC = () => {
             <span>Browse Jobs</span>
           </Link>
         </motion.div>
-      </motion.div>
-
-      {/* Stats Section */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.8 }}
-        className="grid grid-cols-2 md:grid-cols-4 gap-4"
-      >
-        {stats.map((stat, index) => (
-          <motion.div
-            key={stat.label}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.9 + index * 0.1 }}
-            className="card text-center"
-          >
-            <div className="text-3xl font-bold text-primary-400">{stat.value}</div>
-            <div className="text-slate-400 mt-2">{stat.label}</div>
-            <div className="text-green-400 text-sm mt-1">{stat.change}</div>
-          </motion.div>
-        ))}
       </motion.div>
 
       {/* Search Bar */}

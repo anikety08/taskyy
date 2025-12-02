@@ -13,6 +13,8 @@ import Disputes from './pages/Disputes';
 import Profile from './pages/Profile';
 import WalletTransactions from './pages/WalletTransactions';
 import Settings from './pages/Settings';
+import About from './pages/About';
+import NotFound from './pages/NotFound';
 import './App.css';
 
 function App() {
@@ -34,6 +36,8 @@ function App() {
             <Route path="/profile/:address" element={<Profile />} />
             <Route path="/wallet/transactions" element={<WalletTransactions />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/about" element={<About />} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Layout>
       </Router>

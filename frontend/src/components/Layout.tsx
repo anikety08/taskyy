@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useWallet } from '../context/WalletContext';
-import { Home, Briefcase, User, Vote, Wallet, LogOut, Menu, X, Settings } from 'lucide-react';
+import { Home, Briefcase, User, Vote, Wallet, LogOut, Menu, X, Settings, Info } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -12,6 +12,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const navItems = [
     { path: '/', label: 'Home', icon: Home },
     { path: '/jobs', label: 'Jobs', icon: Briefcase },
+    { path: '/about', label: 'How it works', icon: Info },
     ...(isConnected
       ? [
           { path: '/dashboard/client', label: 'My Jobs', icon: Briefcase },

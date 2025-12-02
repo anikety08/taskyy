@@ -1,30 +1,77 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Briefcase, DollarSign, Clock, CheckCircle, TrendingUp } from 'lucide-react';
+import { Briefcase, DollarSign, Clock, TrendingUp } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
+import { createContractService, OnChainJob } from '../utils/contracts';
+import CONFIG from '../config';
+
+interface UiJob {
+  id: string;
+  title: string;
+  status: string;
+  paymentMas: string;
+  deadline: string;
+  client: string;
+}
 
 const FreelancerDashboard: React.FC = () => {
-  const { account, isConnected } = useWallet();
-  const [jobs, setJobs] = useState<any[]>([]);
+  const { account, isConnected, client } = useWallet();
+  const [jobs, setJobs] = useState<UiJob[]>([]);
   const [earnings, setEarnings] = useState({ total: '0', withdrawable: '0' });
   const [activeTab, setActiveTab] = useState<'offers' | 'inprogress' | 'submissions' | 'earnings'>('offers');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isConnected) return;
-    // TODO: Fetch freelancer's jobs and earnings from contract
-    setJobs([
-      {
-        id: '1',
-        title: 'Web3 Frontend Developer',
-        status: 'InProgress',
-        payment: '500',
-        deadline: '2024-12-31',
-        client: '0x1234...5678',
-      },
-    ]);
-    setEarnings({ total: '1250', withdrawable: '500' });
-  }, [isConnected, account]);
+    const loadData = async () => {
+      if (!isConnected || !account || !client) return;
+
+      setLoading(true);
+      setError(null);
+
+      try {
+        if (!CONFIG.CONTRACTS.JOB || !CONFIG.CONTRACTS.ESCROW) {
+          throw new Error('Contract addresses are not fully configured. Set JOB and ESCROW in config.ts after deploying.');
+        }
+
+        const service = createContractService(client);
+        if (!service) throw new Error('Wallet not connected');
+
+        const [ids, withdrawable] = await Promise.all([
+          service.getFreelancerJobs(account.address),
+          service.getWithdrawableBalance(account.address),
+        ]);
+
+        const jobsOnChain: OnChainJob[] = await Promise.all(ids.map((id) => service.getJob(id)));
+
+        const uiJobs: UiJob[] = jobsOnChain.map((job) => ({
+          id: job.id.toString(),
+          title: job.title,
+          status: job.status,
+          paymentMas: (Number(job.totalPayment) / 1e9).toString(),
+          deadline: new Date(Number(job.deadline)).toISOString(),
+          client: job.client,
+        }));
+
+        setJobs(uiJobs);
+
+        const withdrawableMas = (Number(withdrawable) / 1e9).toString();
+        setEarnings({
+          total: '0', // Full historical earnings would require an indexer; we only show withdrawable on-chain balance here
+          withdrawable: withdrawableMas,
+        });
+      } catch (e) {
+        console.error(e);
+        setError(e instanceof Error ? e.message : 'Failed to load freelancer data');
+        setJobs([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    void loadData();
+  }, [isConnected, account, client]);
 
   if (!isConnected) {
     return (
@@ -48,8 +95,18 @@ const FreelancerDashboard: React.FC = () => {
   });
 
   const handleWithdraw = async () => {
-    // TODO: Call withdraw contract function
-    alert('Withdrawal initiated!');
+    if (!client || !account) return;
+
+    try {
+      const service = createContractService(client);
+      if (!service) throw new Error('Wallet not connected');
+
+      await service.withdraw();
+      alert('Withdrawal transaction sent from escrow contract.');
+    } catch (e) {
+      console.error(e);
+      alert(e instanceof Error ? e.message : 'Failed to withdraw');
+    }
   };
 
   return (
@@ -94,7 +151,7 @@ const FreelancerDashboard: React.FC = () => {
         ].map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
+            onClick={() => setActiveTab(tab.id as 'offers' | 'inprogress' | 'submissions' | 'earnings')}
             className={`px-6 py-3 font-semibold border-b-2 transition ${
               activeTab === tab.id
                 ? 'border-primary-500 text-primary-400'
@@ -107,8 +164,15 @@ const FreelancerDashboard: React.FC = () => {
       </div>
 
       {/* Jobs List */}
+      {error && (
+        <div className="card border border-red-500/40 bg-red-500/10 text-red-300 mb-4">
+          {error}
+        </div>
+      )}
       <div className="space-y-4">
-        {filteredJobs.length === 0 ? (
+        {loading ? (
+          <div className="card text-center py-12">Loading jobs...</div>
+        ) : filteredJobs.length === 0 ? (
           <div className="card text-center py-12">
             <Briefcase className="w-16 h-16 text-slate-600 mx-auto mb-4" />
             <h3 className="text-2xl font-bold mb-2">No jobs found</h3>
@@ -138,7 +202,7 @@ const FreelancerDashboard: React.FC = () => {
                     <div className="flex items-center space-x-6 text-sm text-slate-400">
                       <span className="flex items-center space-x-2">
                         <DollarSign className="w-4 h-4" />
-                        <span>{job.payment} MAS</span>
+                        <span>{job.paymentMas} MAS</span>
                       </span>
                       <span className="flex items-center space-x-2">
                         <Clock className="w-4 h-4" />
@@ -170,6 +234,5 @@ const FreelancerDashboard: React.FC = () => {
 };
 
 export default FreelancerDashboard;
-
 
 

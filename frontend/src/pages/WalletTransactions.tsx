@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Receipt, ArrowUpRight, ArrowDownLeft, Clock, CheckCircle, XCircle } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
-import { ContractService } from '../utils/contracts';
 
 interface Transaction {
   id: string;
@@ -15,57 +14,15 @@ interface Transaction {
 }
 
 const WalletTransactions: React.FC = () => {
-  const { account, isConnected, client } = useWallet();
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { isConnected } = useWallet();
+  const [transactions] = useState<Transaction[]>([]);
+  const [loading] = useState(false);
   const [filter, setFilter] = useState<'all' | 'deposit' | 'withdrawal' | 'payment' | 'refund'>('all');
 
-  useEffect(() => {
-    if (!isConnected || !account || !client) return;
-
-    const loadTransactions = async () => {
-      setLoading(true);
-      try {
-        // TODO: Fetch transactions from contract events
-        // For now, using mock data
-        const mockTransactions: Transaction[] = [
-          {
-            id: '1',
-            type: 'deposit',
-            amount: '500',
-            timestamp: Date.now() - 86400000,
-            status: 'completed',
-            description: 'Job escrow deposit',
-            jobId: '1',
-          },
-          {
-            id: '2',
-            type: 'payment',
-            amount: '250',
-            timestamp: Date.now() - 172800000,
-            status: 'completed',
-            description: 'Payment received',
-            jobId: '2',
-          },
-          {
-            id: '3',
-            type: 'withdrawal',
-            amount: '100',
-            timestamp: Date.now() - 259200000,
-            status: 'completed',
-            description: 'Withdrawal to wallet',
-          },
-        ];
-        setTransactions(mockTransactions);
-      } catch (error) {
-        console.error('Failed to load transactions:', error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    loadTransactions();
-  }, [isConnected, account, client]);
+  // NOTE:
+  // A real on-chain transaction history requires indexing contract events off-chain.
+  // This page is left as a read-only shell; once you run an indexer, you can feed
+  // its data into this component instead of using mock data.
 
   if (!isConnected) {
     return (

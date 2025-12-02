@@ -35,7 +35,7 @@ const Jobs: React.FC = () => {
       setError(null);
 
       try {
-        const service = createContractService(client, account || null);
+        const service = createContractService(client);
 
         if (!service) {
           throw new Error('Wallet not connected. Please connect your wallet first.');
@@ -220,4 +220,3 @@ const Jobs: React.FC = () => {
 };
 
 export default Jobs;
-

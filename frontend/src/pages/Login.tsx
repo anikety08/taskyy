@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Wallet, User, Mail, Briefcase, Vote, ArrowRight } from 'lucide-react';
+import { Wallet, User, Briefcase, Vote, ArrowRight } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
 
 const Login: React.FC = () => {
-  const { connectWallet, isConnected, updateProfile } = useWallet();
+  const { connectWallet, updateProfile } = useWallet();
   const navigate = useNavigate();
   const [step, setStep] = useState<'connect' | 'profile'>('connect');
   const [profileData, setProfileData] = useState({
@@ -60,7 +60,7 @@ const Login: React.FC = () => {
             </div>
             <h2 className="text-3xl font-bold">Connect Your Wallet</h2>
             <p className="text-slate-400">
-              Connect with Bearby wallet to access TaskHarbor
+              Connect with Bearby or MassaStation to access TaskHarbor
             </p>
           </div>
 
@@ -69,14 +69,14 @@ const Login: React.FC = () => {
             className="w-full btn-primary py-4 text-lg flex items-center justify-center space-x-3"
           >
             <Wallet className="w-6 h-6" />
-            <span>Connect Bearby Wallet</span>
+            <span>Connect Wallet</span>
             <ArrowRight className="w-5 h-5" />
           </button>
 
           <div className="bg-slate-800/50 rounded-lg p-4 space-y-2">
-            <p className="text-sm font-semibold">Don't have Bearby?</p>
+            <p className="text-sm font-semibold">Don't have a Massa wallet?</p>
             <p className="text-sm text-slate-400">
-              Install the Bearby wallet extension from the Chrome Web Store or Firefox Add-ons
+              Install Bearby (browser extension) or MassaStation (desktop) and reload
             </p>
           </div>
         </motion.div>
@@ -129,7 +129,7 @@ const Login: React.FC = () => {
                   <button
                     key={role.value}
                     type="button"
-                    onClick={() => setProfileData({ ...profileData, role: role.value as any })}
+                    onClick={() => setProfileData({ ...profileData, role: role.value as 'client' | 'freelancer' | 'dao' })}
                     className={`p-4 rounded-lg border-2 transition-all text-left ${
                       isSelected
                         ? 'border-primary-500 bg-primary-600/20'
@@ -159,6 +159,8 @@ const Login: React.FC = () => {
 };
 
 export default Login;
+
+
 
 
 

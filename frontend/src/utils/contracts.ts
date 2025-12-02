@@ -1,4 +1,4 @@
-import { Args, SmartContract, Mas, IAccount, JsonRpcProvider } from '@massalabs/massa-web3';
+import { Args, SmartContract, Mas, Provider } from '@massalabs/massa-web3';
 import { CONFIG } from '../config';
 
 // ----- Types -----
@@ -67,12 +67,10 @@ const JOB_STATUS_MAP: Record<number, JobStatus> = {
 // ----- Contract interaction utilities -----
 
 export class ContractService {
-  private provider: JsonRpcProvider;
-  private account: IAccount;
+  private provider: Provider;
 
-  constructor(provider: JsonRpcProvider, account: IAccount) {
+  constructor(provider: Provider) {
     this.provider = provider;
-    this.account = account;
   }
 
   private getContract(contractAddress: string): SmartContract {
@@ -97,7 +95,6 @@ export class ContractService {
     return await contract.call({
       functionName: 'createJob',
       parameter: args,
-      coins: Mas.fromString(totalPaymentMas),
       fee: Mas.fromString('0.01'),
     });
   }
@@ -161,6 +158,31 @@ export class ContractService {
   }
 
   // ----- Escrow Contract Functions -----
+
+  async depositEscrow(jobId: number | bigint, amountMas: string) {
+    const contract = this.getContract(CONFIG.CONTRACTS.ESCROW);
+    const nano = BigInt(Math.floor(parseFloat(amountMas) * 1e9));
+    const args = new Args().addU64(BigInt(jobId)).addU64(nano);
+
+    return await contract.call({
+      functionName: 'depositEscrow',
+      parameter: args,
+      coins: Mas.fromString(amountMas),
+      fee: Mas.fromString('0.01'),
+    });
+  }
+
+  async releaseFunds(jobId: number | bigint, freelancer: string, amountMas: string) {
+    const contract = this.getContract(CONFIG.CONTRACTS.ESCROW);
+    const nano = BigInt(Math.floor(parseFloat(amountMas) * 1e9));
+    const args = new Args().addU64(BigInt(jobId)).addString(freelancer).addU64(nano);
+
+    return await contract.call({
+      functionName: 'releaseFunds',
+      parameter: args,
+      fee: Mas.fromString('0.01'),
+    });
+  }
 
   async getEscrowBalance(jobId: number | bigint): Promise<bigint> {
     const contract = this.getContract(CONFIG.CONTRACTS.ESCROW);
@@ -284,19 +306,19 @@ export class ContractService {
   private deserializeJob(data: Uint8Array): OnChainJob {
     const args = new Args(data);
 
-    const id = args.nextU64().expect('id') as bigint;
-    const client = args.nextString().expect('client') as string;
-    const freelancer = args.nextString().expect('freelancer') as string;
-    const title = args.nextString().expect('title') as string;
-    const descriptionCID = args.nextString().expect('descriptionCID') as string;
-    const totalPayment = args.nextU64().expect('totalPayment') as bigint;
-    const statusRaw = Number(args.nextU8().expect('status'));
-    const createdAt = args.nextU64().expect('createdAt') as bigint;
-    const deadline = args.nextU64().expect('deadline') as bigint;
-    const votingEnd = args.nextU64().expect('votingEnd') as bigint;
-    const escrowBalance = args.nextU64().expect('escrowBalance') as bigint;
-    const disputeId = args.nextU64().expect('disputeId') as bigint;
-    const submissionCID = args.nextString().expect('submissionCID') as string;
+    const id = args.nextU64() as bigint;
+    const client = args.nextString() as string;
+    const freelancer = args.nextString() as string;
+    const title = args.nextString() as string;
+    const descriptionCID = args.nextString() as string;
+    const totalPayment = args.nextU64() as bigint;
+    const statusRaw = Number(args.nextU8());
+    const createdAt = args.nextU64() as bigint;
+    const deadline = args.nextU64() as bigint;
+    const votingEnd = args.nextU64() as bigint;
+    const escrowBalance = args.nextU64() as bigint;
+    const disputeId = args.nextU64() as bigint;
+    const submissionCID = args.nextString() as string;
 
     const status = JOB_STATUS_MAP[statusRaw] ?? 'Posted';
 
@@ -319,10 +341,10 @@ export class ContractService {
 
   private deserializeJobList(data: Uint8Array): bigint[] {
     const args = new Args(data);
-    const count = Number(args.nextU32().expect('count'));
+    const count = Number(args.nextU32());
     const ids: bigint[] = [];
     for (let i = 0; i < count; i++) {
-      ids.push(args.nextU64().expect('jobId') as bigint);
+      ids.push(args.nextU64() as bigint);
     }
     return ids;
   }
@@ -330,14 +352,14 @@ export class ContractService {
   private deserializeDispute(data: Uint8Array): OnChainDispute {
     const args = new Args(data);
 
-    const id = args.nextU64().expect('id') as bigint;
-    const jobId = args.nextU64().expect('jobId') as bigint;
-    const reasonCID = args.nextString().expect('reasonCID') as string;
-    const votesFor = args.nextU64().expect('votesFor') as bigint;
-    const votesAgainst = args.nextU64().expect('votesAgainst') as bigint;
-    const createdAt = args.nextU64().expect('createdAt') as bigint;
-    const votingEndAt = args.nextU64().expect('votingEndAt') as bigint;
-    const resolved = args.nextBool().expect('resolved') as boolean;
+    const id = args.nextU64() as bigint;
+    const jobId = args.nextU64() as bigint;
+    const reasonCID = args.nextString() as string;
+    const votesFor = args.nextU64() as bigint;
+    const votesAgainst = args.nextU64() as bigint;
+    const createdAt = args.nextU64() as bigint;
+    const votingEndAt = args.nextU64() as bigint;
+    const resolved = args.nextBool() as boolean;
 
     return {
       id,
@@ -354,13 +376,13 @@ export class ContractService {
   private deserializeProfile(data: Uint8Array): OnChainProfile {
     const args = new Args(data);
 
-    const address = args.nextString().expect('address') as string;
-    const name = args.nextString().expect('name') as string;
-    const bioCID = args.nextString().expect('bioCID') as string;
-    const role = Number(args.nextU8().expect('role'));
-    const reputation = args.nextU64().expect('reputation') as bigint;
-    const jobsCompleted = args.nextU64().expect('jobsCompleted') as bigint;
-    const createdAt = args.nextU64().expect('createdAt') as bigint;
+    const address = args.nextString() as string;
+    const name = args.nextString() as string;
+    const bioCID = args.nextString() as string;
+    const role = Number(args.nextU8());
+    const reputation = args.nextU64() as bigint;
+    const jobsCompleted = args.nextU64() as bigint;
+    const createdAt = args.nextU64() as bigint;
 
     return {
       address,
@@ -376,9 +398,8 @@ export class ContractService {
 
 // Helper to safely build a service from wallet context
 export function createContractService(
-  provider: JsonRpcProvider | null,
-  account: IAccount | null,
+  provider: Provider | null,
 ): ContractService | null {
-  if (!provider || !account) return null;
-  return new ContractService(provider, account);
+  if (!provider) return null;
+  return new ContractService(provider);
 }

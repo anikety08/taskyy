@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Briefcase, Upload, Calendar, DollarSign, X, Plus, Loader } from 'lucide-react';
+import { Briefcase, Calendar, DollarSign, X, Plus, Loader, Upload } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
-import { ContractService } from '../utils/contracts';
+import { createContractService } from '../utils/contracts';
+import CONFIG from '../config';
 
 interface Milestone {
   id: string;
@@ -24,7 +25,6 @@ const CreateJob: React.FC = () => {
     descriptionCID: '',
   });
   const [milestones, setMilestones] = useState<Milestone[]>([]);
-  const [uploading, setUploading] = useState(false);
 
   if (!isConnected || !account || !client) {
     return (
@@ -36,41 +36,47 @@ const CreateJob: React.FC = () => {
   }
 
   const handleUploadToIPFS = async () => {
-    setUploading(true);
-    try {
-      // TODO: Implement IPFS upload via Pinata or similar
-      // For now, using a mock CID
-      const mockCID = 'Qm' + Math.random().toString(36).substring(7);
-      setFormData({ ...formData, descriptionCID: mockCID });
-      alert('Description uploaded to IPFS!');
-    } catch (error) {
-      console.error('Failed to upload:', error);
-      alert('Failed to upload to IPFS');
-    } finally {
-      setUploading(false);
-    }
+    // We do not fake CIDs here. Use any IPFS pinning service (decentralized storage),
+    // upload the description text there, and paste the CID manually into the Description CID field.
+    alert(
+      'Upload the description text to IPFS with your preferred pinning service (no centralized DB), then paste the CID into the "Description CID" field.',
+    );
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!formData.descriptionCID) {
-      alert('Please upload description to IPFS first');
+      alert('Please upload description to IPFS and paste the CID before creating the job.');
       return;
     }
 
     setLoading(true);
 
     try {
-      const contractService = new ContractService(client, account);
+      if (!CONFIG.CONTRACTS.JOB || !CONFIG.CONTRACTS.ESCROW) {
+        throw new Error('Contract addresses are not fully configured. Set JOB and ESCROW in config.ts after deploying.');
+      }
+
+      const contractService = createContractService(client)!;
       const deadlineTimestamp = new Date(formData.deadline).getTime();
       
+      // 1) Create job metadata on-chain
       await contractService.createJob(
         formData.title,
         formData.descriptionCID,
         formData.totalPayment,
         deadlineTimestamp
       );
+
+      // 2) Fetch client's jobs and fund escrow for the latest one
+      const clientJobs = await contractService.getClientJobs(account.address);
+      if (clientJobs.length === 0) {
+        throw new Error('Failed to locate newly created job to fund escrow.');
+      }
+      const newJobId = clientJobs[clientJobs.length - 1];
+
+      await contractService.depositEscrow(newJobId, formData.totalPayment);
       
       alert('Job created successfully!');
       navigate('/dashboard/client');

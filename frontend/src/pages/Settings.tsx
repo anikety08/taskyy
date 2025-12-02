@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Settings as SettingsIcon, User, Bell, Shield, Save } from 'lucide-react';
+import { User, Bell, Shield, Save } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
-import { useNavigate } from 'react-router-dom';
+// import { useNavigate } from 'react-router-dom';
+import { createContractService } from '../utils/contracts';
+import CONFIG from '../config';
 
 const Settings: React.FC = () => {
-  const { userProfile, updateProfile, account } = useWallet();
-  const navigate = useNavigate();
+  const { userProfile, updateProfile, account, client } = useWallet();
+  // const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<'profile' | 'notifications' | 'security'>('profile');
   const [formData, setFormData] = useState({
     name: userProfile?.name || '',
     bio: userProfile?.bio || '',
     role: userProfile?.role || 'freelancer',
+    profileCid: '',
   });
   const [notifications, setNotifications] = useState({
     email: true,
@@ -28,8 +31,32 @@ const Settings: React.FC = () => {
     );
   }
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     updateProfile(formData);
+
+    // Optionally push profile to on-chain ProfileContract if CID is provided
+    if (client && CONFIG.CONTRACTS.PROFILE && formData.profileCid.trim()) {
+      try {
+        const service = createContractService(client);
+        if (!service) {
+          throw new Error('Wallet not connected');
+        }
+
+        const roleNumber =
+          formData.role === 'client' ? 1 : formData.role === 'freelancer' ? 2 : 4;
+
+        await service.createProfile(formData.name || '', formData.profileCid.trim(), roleNumber);
+      } catch (e) {
+        console.error(e);
+        alert(
+          e instanceof Error
+            ? `On-chain profile update failed: ${e.message}`
+            : 'On-chain profile update failed',
+        );
+        return;
+      }
+    }
+
     alert('Profile updated successfully!');
   };
 
@@ -55,7 +82,7 @@ const Settings: React.FC = () => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id as any)}
+                  onClick={() => setActiveTab(tab.id as 'profile' | 'notifications' | 'security')}
                   className={`w-full flex items-center space-x-3 px-4 py-3 rounded-lg transition ${
                     activeTab === tab.id
                       ? 'bg-primary-600 text-white'
@@ -101,10 +128,25 @@ const Settings: React.FC = () => {
               </div>
 
               <div>
+                <label className="block text-sm font-semibold mb-2">Profile IPFS CID</label>
+                <input
+                  type="text"
+                  value={formData.profileCid}
+                  onChange={(e) => setFormData({ ...formData, profileCid: e.target.value })}
+                  placeholder="CID of your profile JSON (bio, avatar, skills, links)"
+                  className="input-field"
+                />
+                <p className="text-xs text-slate-400 mt-1">
+                  Upload a JSON file with your profile data (bio, skills, avatarCid, portfolio links) to any IPFS
+                  pinning service, then paste the CID here to reference it fully on-chain.
+                </p>
+              </div>
+
+              <div>
                 <label className="block text-sm font-semibold mb-2">Role</label>
                 <select
                   value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value as any })}
+                  onChange={(e) => setFormData({ ...formData, role: e.target.value as 'client' | 'freelancer' | 'dao' })}
                   className="input-field"
                 >
                   <option value="client">Client</option>
@@ -210,6 +252,4 @@ const Settings: React.FC = () => {
 };
 
 export default Settings;
-
-
 

@@ -1,57 +1,193 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { Clock, DollarSign, User, CheckCircle, XCircle, Upload, AlertCircle } from 'lucide-react';
+import { useParams } from 'react-router-dom';
+import { Clock, DollarSign, User, CheckCircle, Upload, AlertCircle } from 'lucide-react';
 import { useWallet } from '../context/WalletContext';
+import { createContractService, OnChainJob } from '../utils/contracts';
+import CONFIG from '../config';
+
+interface UiJob {
+  id: string;
+  title: string;
+  client: string;
+  freelancer: string;
+  totalPaymentMas: string;
+  deadline: string;
+  status: string;
+  createdAt: string;
+  description: string;
+  descriptionCID: string;
+  submissionCID: string;
+}
 
 const JobDetail: React.FC = () => {
   const { jobId } = useParams<{ jobId: string }>();
-  const { account, isConnected, userProfile } = useWallet();
-  const navigate = useNavigate();
-  const [job, setJob] = useState<any>(null);
+  const { account, isConnected, client } = useWallet();
+  const [job, setJob] = useState<UiJob | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [submissionCID, setSubmissionCID] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [escrowBalanceMas, setEscrowBalanceMas] = useState<string>('0');
+  const [releasing, setReleasing] = useState(false);
+
+  const loadJob = async () => {
+    if (!client || !jobId) return;
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      if (!CONFIG.CONTRACTS.JOB) {
+        throw new Error('Job contract address is not configured. Set it in config.ts after deploying.');
+      }
+
+      const service = createContractService(client);
+      if (!service) {
+        throw new Error('Wallet not connected. Please connect your wallet first.');
+      }
+
+      const onChain: OnChainJob = await service.getJob(BigInt(jobId));
+
+      // Try to fetch description from IPFS if CID is present
+      let descriptionText = '';
+      if (onChain.descriptionCID) {
+        try {
+          const res = await fetch(`${CONFIG.IPFS_GATEWAY}${onChain.descriptionCID}`);
+          if (res.ok) {
+            descriptionText = await res.text();
+          }
+        } catch {
+          // Ignore IPFS failures, fall back to CID display
+        }
+      }
+
+      const ui: UiJob = {
+        id: onChain.id.toString(),
+        title: onChain.title,
+        client: onChain.client,
+        freelancer: onChain.freelancer,
+        totalPaymentMas: (Number(onChain.totalPayment) / 1e9).toString(),
+        deadline: new Date(Number(onChain.deadline)).toISOString(),
+        status: onChain.status,
+        createdAt: new Date(Number(onChain.createdAt)).toISOString(),
+        description: descriptionText || `Job description stored on IPFS (CID: ${onChain.descriptionCID})`,
+        descriptionCID: onChain.descriptionCID,
+        submissionCID: onChain.submissionCID,
+      };
+
+      setJob(ui);
+      // Load escrow balance if escrow contract is configured
+      if (CONFIG.CONTRACTS.ESCROW) {
+        try {
+          const escrow = await service.getEscrowBalance(onChain.id);
+          setEscrowBalanceMas((Number(escrow) / 1e9).toString());
+        } catch {
+          setEscrowBalanceMas('0');
+        }
+      }
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to load job');
+      setJob(null);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    // TODO: Fetch job from contract
-    setTimeout(() => {
-      setJob({
-        id: jobId,
-        title: 'Web3 Frontend Developer Needed',
-        description: 'Looking for an experienced React developer to build a DeFi dashboard with Web3 integration...',
-        client: '0x1234...5678',
-        freelancer: null,
-        totalPayment: '500',
-        deadline: '2024-12-31',
-        status: 'Posted',
-        createdAt: '2024-01-15',
-        submissionCID: '',
-      });
+    if (isConnected) {
+      void loadJob();
+    } else {
+      setJob(null);
       setLoading(false);
-    }, 1000);
-  }, [jobId]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, client, account, jobId]);
 
   const handleAccept = async () => {
-    // TODO: Call acceptJob contract function
-    alert('Job accepted!');
+    if (!client || !account || !jobId) return;
+
+    setAccepting(true);
+    setError(null);
+    try {
+      const service = createContractService(client);
+      if (!service) throw new Error('Wallet not connected');
+
+      await service.acceptJob(BigInt(jobId));
+      await loadJob();
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to accept job');
+    } finally {
+      setAccepting(false);
+    }
   };
 
   const handleSubmit = async () => {
     if (!submissionCID) {
-      alert('Please enter a submission CID');
+      alert('Please enter a submission CID (upload your work to IPFS and paste the CID here).');
       return;
     }
-    // TODO: Upload to IPFS and call submitWork
-    alert('Work submitted!');
+    if (!client || !account || !jobId) return;
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      const service = createContractService(client);
+      if (!service) throw new Error('Wallet not connected');
+
+      await service.submitWork(BigInt(jobId), submissionCID);
+      await loadJob();
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to submit work');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const isClient = job?.client === account?.address;
-  const isFreelancer = job?.freelancer === account?.address;
-  const canAccept = isConnected && !job?.freelancer && job?.status === 'Posted';
-  const canSubmit = isFreelancer && job?.status === 'Accepted' || job?.status === 'InProgress';
+  const isClient = !!job && job.client === account?.address;
+  const isFreelancer = !!job && job.freelancer === account?.address;
+  const canAccept = isConnected && !!job && !job.freelancer && job.status === 'Posted';
+  const canSubmit = isFreelancer && !!job && (job.status === 'Accepted' || job.status === 'InProgress');
+  const canRelease =
+    isClient &&
+    !!job &&
+    !!job.freelancer &&
+    (job.status === 'Submitted' || job.status === 'Completed') &&
+    parseFloat(escrowBalanceMas) > 0;
+
+  const handleReleaseFunds = async () => {
+    if (!client || !account || !jobId || !job) return;
+    if (!CONFIG.CONTRACTS.ESCROW) {
+      setError('Escrow contract address is not configured. Set it in config.ts after deploying.');
+      return;
+    }
+
+    setReleasing(true);
+    setError(null);
+    try {
+      const service = createContractService(client);
+      if (!service) throw new Error('Wallet not connected');
+
+      await service.releaseFunds(BigInt(jobId), job.freelancer, job.totalPaymentMas);
+      // Reload escrow balance
+      await loadJob();
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : 'Failed to release funds');
+    } finally {
+      setReleasing(false);
+    }
+  };
 
   if (loading) {
     return <div className="text-center py-12">Loading...</div>;
+  }
+
+  if (error) {
+    return <div className="text-center py-12 text-red-400">{error}</div>;
   }
 
   if (!job) {
@@ -75,12 +211,17 @@ const JobDetail: React.FC = () => {
               </span>
             </div>
           </div>
-          <span className={`px-4 py-2 rounded-full font-semibold ${
-            job.status === 'Posted' ? 'bg-green-500/20 text-green-400' :
-            job.status === 'Accepted' ? 'bg-blue-500/20 text-blue-400' :
-            job.status === 'Completed' ? 'bg-primary-500/20 text-primary-400' :
-            'bg-slate-700'
-          }`}>
+          <span
+            className={`px-4 py-2 rounded-full font-semibold ${
+              job.status === 'Posted'
+                ? 'bg-green-500/20 text-green-400'
+                : job.status === 'Accepted'
+                ? 'bg-blue-500/20 text-blue-400'
+                : job.status === 'Completed'
+                ? 'bg-primary-500/20 text-primary-400'
+                : 'bg-slate-700'
+            }`}
+          >
             {job.status}
           </span>
         </div>
@@ -88,6 +229,11 @@ const JobDetail: React.FC = () => {
         <div className="pt-4 border-t border-slate-700">
           <h2 className="text-2xl font-bold mb-4">Description</h2>
           <p className="text-slate-300 whitespace-pre-wrap">{job.description}</p>
+          {job.descriptionCID && (
+            <p className="text-xs text-slate-500 mt-2">
+              IPFS CID: {job.descriptionCID}
+            </p>
+          )}
         </div>
 
         <div className="grid md:grid-cols-3 gap-4 pt-4 border-t border-slate-700">
@@ -95,16 +241,23 @@ const JobDetail: React.FC = () => {
             <div className="text-slate-400 text-sm mb-1">Payment</div>
             <div className="text-2xl font-bold text-primary-400 flex items-center space-x-2">
               <DollarSign className="w-6 h-6" />
-              <span>{job.totalPayment} MAS</span>
+              <span>{job.totalPaymentMas} MAS</span>
             </div>
           </div>
           <div className="bg-slate-800/50 rounded-lg p-4">
             <div className="text-slate-400 text-sm mb-1">Deadline</div>
-            <div className="text-xl font-semibold">{new Date(job.deadline).toLocaleDateString()}</div>
+            <div className="text-xl font-semibold">
+              {new Date(job.deadline).toLocaleDateString()}
+            </div>
           </div>
-          <div className="bg-slate-800/50 rounded-lg p-4">
+          <div className="bg-slate-800/50 rounded-lg p-4 space-y-1">
             <div className="text-slate-400 text-sm mb-1">Status</div>
             <div className="text-xl font-semibold">{job.status}</div>
+            {CONFIG.CONTRACTS.ESCROW && (
+              <div className="text-sm text-slate-400">
+                Escrow: <span className="font-semibold text-primary-300">{escrowBalanceMas} MAS</span>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -113,10 +266,14 @@ const JobDetail: React.FC = () => {
       {isConnected && (
         <div className="card space-y-4">
           <h2 className="text-2xl font-bold">Actions</h2>
-          
+
           {canAccept && (
-            <button onClick={handleAccept} className="w-full btn-primary py-4">
-              Accept Job
+            <button
+              onClick={handleAccept}
+              className="w-full btn-primary py-4 disabled:opacity-50"
+              disabled={accepting}
+            >
+              {accepting ? 'Accepting...' : 'Accept Job'}
             </button>
           )}
 
@@ -130,13 +287,17 @@ const JobDetail: React.FC = () => {
                     type="text"
                     value={submissionCID}
                     onChange={(e) => setSubmissionCID(e.target.value)}
-                    placeholder="Enter IPFS CID or upload file"
+                    placeholder="Paste IPFS CID for your work submission"
                     className="input-field pl-12"
                   />
                 </div>
               </div>
-              <button onClick={handleSubmit} className="w-full btn-primary py-4">
-                Submit Work
+              <button
+                onClick={handleSubmit}
+                className="w-full btn-primary py-4 disabled:opacity-50"
+                disabled={submitting}
+              >
+                {submitting ? 'Submitting...' : 'Submit Work'}
               </button>
             </div>
           )}
@@ -151,17 +312,34 @@ const JobDetail: React.FC = () => {
                 <p className="text-sm text-slate-300">
                   The freelancer has submitted their work. DAO voting will begin automatically.
                 </p>
+                {job.submissionCID && (
+                  <p className="text-xs text-slate-500 mt-2">
+                    Submission CID: {job.submissionCID}
+                  </p>
+                )}
               </div>
-              <button className="w-full btn-secondary py-4">
-                Open Dispute
-              </button>
+              {canRelease && (
+                <button
+                  onClick={handleReleaseFunds}
+                  className="w-full btn-primary py-4 disabled:opacity-50"
+                  disabled={releasing}
+                >
+                  {releasing ? 'Releasing...' : 'Release Funds to Freelancer'}
+                </button>
+              )}
             </div>
           )}
 
           {!canAccept && !canSubmit && !isClient && (
             <p className="text-slate-400 text-center py-4">
-              {job.freelancer ? 'This job has been accepted by another freelancer' : 'No actions available'}
+              {job.freelancer
+                ? 'This job has been accepted by another freelancer'
+                : 'No actions available'}
             </p>
+          )}
+
+          {error && (
+            <p className="text-sm text-red-400 text-center">{error}</p>
           )}
         </div>
       )}
@@ -174,7 +352,9 @@ const JobDetail: React.FC = () => {
             <CheckCircle className="w-6 h-6 text-green-400 mt-1" />
             <div>
               <div className="font-semibold">Job Created</div>
-              <div className="text-sm text-slate-400">{new Date(job.createdAt).toLocaleString()}</div>
+              <div className="text-sm text-slate-400">
+                {new Date(job.createdAt).toLocaleString()}
+              </div>
             </div>
           </div>
           {job.freelancer && (
@@ -193,6 +373,3 @@ const JobDetail: React.FC = () => {
 };
 
 export default JobDetail;
-
-
-
